@@ -748,7 +748,7 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
     </aside>
     <section class="board-wrap" id="board-wrap" aria-label="Playfield">
       <div class="frame-cap" aria-hidden="true"><span id="streak-status">Playfield</span><span id="board-state">Ready</span><span id="danger-flag" hidden></span></div>
-      <div class="board-frame" id="focus-board" tabindex="0" aria-label="Game board. Use the arrow keys to play.">
+      <div class="board-frame" id="focus-board" tabindex="0" aria-label="Game board" aria-keyshortcuts="Space Tab" aria-description="Use the arrow keys to play. Space or Tab hard-drops the piece. Escape pauses the game for keyboard navigation.">
         <canvas id="board" width="320" height="640" aria-hidden="true"></canvas>
         <div id="burst" aria-hidden="true" hidden></div>
         <div class="overlay" id="overlay">
@@ -801,7 +801,7 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
     <button type="button" data-action="hold" aria-label="Hold piece">⇄<span>Hold</span></button>
     <button type="button" data-action="drop" aria-label="Hard drop" aria-description="Release inside the button to drop. Slide away to cancel.">⇊<span>Hard drop</span></button>
   </div>
-  <div class="help-strip" id="keyboard-shortcuts" aria-label="Keyboard shortcuts"><span><kbd>←</kbd><kbd>→</kbd> Move</span><span><kbd>↑</kbd><kbd>Z</kbd> Rotate</span><span><kbd>V</kbd> 180°</span><span><kbd>↓</kbd> Soft drop</span><span><kbd>Space</kbd> Hard drop</span><span id="hold-shortcut"><kbd>C</kbd> Hold</span></div>
+  <div class="help-strip" id="keyboard-shortcuts" aria-label="Keyboard shortcuts"><span><kbd>←</kbd><kbd>→</kbd> Move</span><span><kbd>↑</kbd><kbd>Z</kbd> Rotate</span><span><kbd>V</kbd> 180°</span><span><kbd>↓</kbd> Soft drop</span><span><kbd>Space</kbd><kbd>Tab</kbd> Hard drop</span><span id="hold-shortcut"><kbd>C</kbd> Hold</span></div>
   <details id="last-clear" class="score-review" aria-label="Last scoring move" hidden>
     <summary><span id="last-clear-title">Last scoring move</span><strong id="last-clear-total"></strong></summary>
     <dl id="last-clear-breakdown"></dl>
@@ -852,13 +852,15 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
   </fieldset>
   <details id="about-controls">
   <summary>Keyboard controls</summary>
+  <p class="control-hint">Tab hard-drops when the playfield has focus. Press Esc to pause and use Tab to navigate.</p>
   <dl class="keys">
     <div><dt>Move</dt><dd><kbd>←</kbd> <kbd>→</kbd> <kbd>A</kbd> <kbd>D</kbd></dd></div>
     <div><dt>Rotate left / right</dt><dd><kbd>Z</kbd> <kbd>Q</kbd> / <kbd>↑</kbd> <kbd>X</kbd> <kbd>E</kbd></dd></div>
     <div><dt>Rotate 180°</dt><dd><kbd>V</kbd></dd></div>
     <div><dt>Focus view</dt><dd><kbd>F</kbd></dd></div>
     <div><dt>Undo in Practice</dt><dd><kbd>U</kbd></dd></div>
-    <div><dt>Soft drop / hard drop</dt><dd><kbd>↓</kbd> <kbd>S</kbd> / <kbd>Space</kbd></dd></div>
+    <div><dt>Soft drop</dt><dd><kbd>↓</kbd> <kbd>S</kbd></dd></div>
+    <div><dt>Hard drop</dt><dd><kbd>Space</kbd> <kbd>Tab</kbd></dd></div>
     <div><dt>Hold</dt><dd><kbd>C</kbd> <kbd>Shift</kbd></dd></div>
     <div><dt>Pause / resume</dt><dd><kbd>Esc</kbd> <kbd>P</kbd></dd></div>
     <div><dt>Restart / mute</dt><dd><kbd>R</kbd> / <kbd>M</kbd></dd></div>
@@ -1414,7 +1416,7 @@ const touchButtons = Array.from(document.querySelectorAll('[data-action]'));
 const holdButton = touchButtons.find(button => button.dataset.action === 'hold');
 const gameKeys = {
   ArrowLeft:'left', ArrowRight:'right', ArrowDown:'down', ArrowUp:'cw',
-  KeyZ:'ccw', KeyX:'cw', Space:'drop', KeyC:'hold', ShiftLeft:'hold', ShiftRight:'hold',
+  KeyZ:'ccw', KeyX:'cw', Space:'drop', Tab:'drop', KeyC:'hold', ShiftLeft:'hold', ShiftRight:'hold',
   KeyA:'left', KeyD:'right', KeyS:'down', KeyQ:'ccw', KeyE:'cw', KeyV:'flip'
 };
 const direction = {left:-1,right:1};
@@ -3160,6 +3162,7 @@ document.addEventListener('keydown',event => {
   }
   const name = gameKeys[event.code];
   if (!name || screen !== 'playing') return;
+  if (event.code === 'Tab' && (event.shiftKey || event.target !== focusBoard)) return;
   if (event.code === 'Space' && event.target instanceof HTMLButtonElement) return;
   event.preventDefault();
   if (!event.repeat) press(event.code,name);
