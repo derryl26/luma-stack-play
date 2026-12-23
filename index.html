@@ -612,6 +612,22 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
 .keys div { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
 .keys dt { color: var(--dim); }
 .keys dd { margin: 0; text-align: right; }
+#play-guide { width: min(388px, calc(100% - 24px)); }
+.guide-intro { margin: 0 0 12px; color: var(--dim); font-size: 13px; line-height: 1.42; }
+.guide-keys { font-size: 13px; }
+.guide-keys dd { font-weight: 700; }
+.guide-tip {
+  margin: 10px 0 0;
+  padding: 9px 10px;
+  border-left: 2px solid var(--accent);
+  border-radius: 0 5px 5px 0;
+  color: var(--dim);
+  background: var(--well);
+  font-size: 12px;
+  line-height: 1.42;
+}
+#guide-touch-hint { margin-top: 8px; }
+#guide-practice { flex: 1; }
 .dialog-foot { display: flex; flex-wrap: wrap; gap: 7px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
 #rescue-progress { margin: 0 0 5px; color: var(--fg); font-size: 13px; font-weight: 700; }
 .rescue-list { display: grid; gap: 5px; list-style: none; margin: 10px 0 0; padding: 0; }
@@ -628,7 +644,7 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
 #offline-source { width: 100%; min-height: 85px; margin-top: 5px; padding: 7px; border-radius: 6px; background: #11121a; color: var(--fg); border: 1px solid var(--line); font: 11px/1.3 var(--mono); resize: vertical; }
 #copy-fallback { margin-top: 8px; }
 #copy-status { display: block; color: var(--accent); margin-top: 4px; font-size: 12px; }
-.history-tabs {
+.dialog-switcher {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 2px;
@@ -638,9 +654,9 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
   border-radius: 8px;
   background: var(--well);
 }
-.history-tabs button { min-height: 36px; border-color: transparent; border-radius: 5px; background: transparent; font-size: 12px; }
-.history-tabs button:hover { background: var(--panel-raised); }
-.history-tabs button[aria-pressed="true"] {
+.dialog-switcher button { min-height: 36px; border-color: transparent; border-radius: 5px; background: transparent; font-size: 12px; }
+.dialog-switcher button:hover { background: var(--panel-raised); }
+.dialog-switcher button[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
   background: color-mix(in srgb, var(--accent) 13%, var(--well));
   color: var(--accent);
@@ -1039,9 +1055,34 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
   <div id="copy-fallback" hidden><label for="offline-source">Copy into a file named luma-stack.html</label><textarea id="offline-source" readonly rows="3" spellcheck="false"></textarea></div>
   <output id="copy-status" role="status"></output>
 </dialog>
+<dialog id="play-guide" aria-labelledby="play-guide-title" aria-describedby="play-guide-intro">
+  <div class="dialog-top"><h2 id="play-guide-title">How to play</h2><button type="button" id="close-guide" aria-label="Close play guide">×</button></div>
+  <p class="guide-intro" id="play-guide-intro">Fill a row to clear it. Keep the stack below the top.</p>
+  <div class="dialog-switcher" role="group" aria-label="Input guide">
+    <button type="button" id="guide-keyboard-tab" aria-pressed="true" aria-controls="guide-keyboard">Keyboard</button>
+    <button type="button" id="guide-touch-tab" aria-pressed="false" aria-controls="guide-touch">Touch</button>
+  </div>
+  <dl class="keys guide-keys" id="guide-keyboard">
+    <div><dt>Move left or right</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
+    <div><dt>Rotate</dt><dd><kbd>↑</kbd> <kbd>Z</kbd></dd></div>
+    <div><dt>Drop and place</dt><dd><kbd>Space</kbd> <kbd>Tab</kbd></dd></div>
+    <div><dt>Save a piece for later</dt><dd><kbd>C</kbd></dd></div>
+    <div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div>
+  </dl>
+  <dl class="keys guide-keys" id="guide-touch" hidden>
+    <div><dt>Move left or right</dt><dd>Left / Right</dd></div>
+    <div><dt>Rotate</dt><dd>Rotate left / Rotate right</dd></div>
+    <div><dt>Drop and place</dt><dd>Hard drop</dd></div>
+    <div><dt>Save a piece for later</dt><dd>Hold</dd></div>
+    <div><dt>Pause</dt><dd>Pause</dd></div>
+  </dl>
+  <p class="control-hint" id="guide-touch-hint" hidden>To show on-screen buttons, choose <strong>Always show</strong> under <strong>Settings → Touch controls</strong>.</p>
+  <p class="guide-tip">The outline shows where the piece will land. In Practice you can slow gravity or undo placements.</p>
+  <div class="dialog-foot" id="guide-actions"><button type="button" class="primary" id="guide-practice">Try Practice</button></div>
+</dialog>
 <dialog id="history" aria-labelledby="history-title">
   <div class="dialog-top"><h2 id="history-title">High scores</h2><button type="button" id="close-history" aria-label="Close scores and history">×</button></div>
-  <div class="history-tabs" role="group" aria-label="Scores and history">
+  <div class="dialog-switcher" role="group" aria-label="Scores and history">
     <button type="button" id="show-high-scores" aria-pressed="true">Top 5</button>
     <button type="button" id="show-recent-runs" aria-pressed="false">Recent runs</button>
   </div>
@@ -1559,7 +1600,7 @@ const offlineSource = '<!doctype html>\n<html lang="en"><head>' +
   '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' +
   '<meta name="color-scheme" content="dark"><title>Luma Stack — Falling-block arcade</title>' +
   document.getElementById('luma-icon').outerHTML +
-  ['luma-style','luma-app','settings','history','rescue-dialog','luma-code'].map((id,index) =>
+  ['luma-style','luma-app','settings','play-guide','history','rescue-dialog','luma-code'].map((id,index) =>
     (index === 1 ? '</head><body>' : '') + document.getElementById(id).outerHTML).join('\n') + '</body></html>';
 const get = id => document.getElementById(id);
 const board = get('board');
@@ -1571,6 +1612,7 @@ const preview = Array.from(get('queues').querySelectorAll('canvas'));
 const heldCanvas = get('hold');
 const focusBoard = get('focus-board');
 const dialog = get('settings');
+const playGuide = get('play-guide');
 const historyDialog = get('history');
 const rescueDialog = get('rescue-dialog');
 const primary = get('primary');
@@ -1590,6 +1632,7 @@ const gameKeys = {
 const direction = {left:-1,right:1};
 const effectPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const touchPreference = matchMedia('(pointer: coarse)');
+let usedTouchInput = false;
 const formatter = new Intl.NumberFormat('en');
 const saved = load();
 const records = saved.records && typeof saved.records === 'object' ? {...saved.records} : {};
@@ -1992,11 +2035,15 @@ function fittedBoardWidth(viewHeight,boardTop,reservedBelow,frameWidth,maxWidth)
   const visibleHeight = viewHeight-boardTop-reservedBelow;
   return Math.min(maxWidth,Math.max(104,Math.floor(visibleHeight/2)+Math.ceil(frameWidth)));
 }
+function touchControlsVisible() {
+  return options.touchControls === 'on' ||
+    (options.touchControls === 'auto' && (touchPreference.matches || usedTouchInput));
+}
 function fitViewport() {
   const app = get('luma-app');
   const height = window.innerHeight;
   const width = window.innerWidth;
-  const touch = options.touchControls === 'on' || (options.touchControls === 'auto' && touchPreference.matches);
+  const touch = touchControlsVisible();
   const dock = touch && width > 560 && height <= 500;
   app.dataset.touchActive = String(touch);
   app.dataset.touchDock = String(dock);
@@ -2488,6 +2535,8 @@ function updateScreen(autofocus=false) {
   const warning = updateDanger();
   if (warning) notify(warning);
   updateStreak();
+  if (screen === 'ready' || (screen === 'ended' && !mode.practice)) secondary.setAttribute('aria-haspopup','dialog');
+  else secondary.removeAttribute('aria-haspopup');
   secondary.hidden = true;
   if (screen === 'ready') {
     get('overlay-title').textContent = mode.name;
@@ -3019,6 +3068,18 @@ function openDialog(target,opener) {
   pause(false);
   target.showModal();
 }
+function showGuideInput(touch) {
+  get('guide-keyboard-tab').setAttribute('aria-pressed',String(!touch));
+  get('guide-touch-tab').setAttribute('aria-pressed',String(touch));
+  get('guide-keyboard').hidden = touch;
+  get('guide-touch').hidden = !touch;
+  get('guide-touch-hint').hidden = !touch || touchControlsVisible();
+}
+function openPlayGuide(opener) {
+  showGuideInput(touchControlsVisible());
+  get('guide-actions').hidden = selected === 'practice';
+  openDialog(playGuide,opener);
+}
 function openRescueDialog(opener,view = 'boards') {
   const sharing = view !== 'boards';
   const result = view === 'result';
@@ -3114,10 +3175,8 @@ primary.addEventListener('click',() => {
 secondary.addEventListener('click',() => {
   if (screen === 'confirm') cancelConfirm();
   else if (game.rescue && ['ready','ended'].includes(screen)) openRescueDialog(secondary,screen === 'ended' ? 'result' : 'boards');
-  else if (screen === 'ready') {
-    get('about-controls').open = true;
-    openDialog(dialog,secondary);
-  } else if (screen === 'ended') {
+  else if (screen === 'ready') openPlayGuide(secondary);
+  else if (screen === 'ended') {
     if (game.mode.practice) undoPractice();
     else openHistory(secondary);
   } else restart();
@@ -3142,6 +3201,15 @@ get('sound').addEventListener('click',event => {
 get('help').addEventListener('click',event => openDialog(dialog,event.currentTarget));
 get('open-history').addEventListener('click',event => openHistory(event.currentTarget));
 get('close-settings').addEventListener('click',() => dialog.close());
+get('close-guide').addEventListener('click',() => playGuide.close());
+get('guide-keyboard-tab').addEventListener('click',() => showGuideInput(false));
+get('guide-touch-tab').addEventListener('click',() => showGuideInput(true));
+get('guide-practice').addEventListener('click',() => {
+  dialogReturn?.removeAttribute('aria-expanded');
+  dialogReturn = primary;
+  playGuide.close();
+  selectMode('practice');
+});
 get('close-history').addEventListener('click',() => historyDialog.close());
 get('close-rescue').addEventListener('click',() => rescueDialog.close());
 rescueDialog.addEventListener('close',closeDialog);
@@ -3221,6 +3289,7 @@ get('practice-speed').addEventListener('change',event => {
   scorePanel();
 });
 dialog.addEventListener('close',closeDialog);
+playGuide.addEventListener('close',closeDialog);
 historyDialog.addEventListener('close',closeDialog);
 get('ghost-option').addEventListener('change',event => {
   options.ghost = event.target.checked;
@@ -3382,6 +3451,11 @@ touchButtons.forEach(button => {
   }
   button.addEventListener('click',event => { if (event.detail === 0) action(button.dataset.action); });
 });
+document.addEventListener('pointerup',event => {
+  if (usedTouchInput || event.pointerType !== 'touch') return;
+  usedTouchInput = true;
+  if (options.touchControls === 'auto' && !touchPreference.matches) queueViewportFit();
+},{capture:true,passive:true});
 window.addEventListener('blur',() => pause(false));
 document.addEventListener('visibilitychange',() => { if (document.hidden) pause(false); });
 updateSettings();
