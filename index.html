@@ -458,6 +458,7 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
 .keys dt { color: var(--dim); }
 .keys dd { margin: 0; text-align: right; }
 .dialog-foot { display: flex; flex-wrap: wrap; gap: 7px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+#rescue-progress { margin: 0 0 5px; color: var(--fg); font-size: 13px; font-weight: 700; }
 .rescue-list { display: grid; gap: 5px; list-style: none; margin: 10px 0 0; padding: 0; }
 .rescue-list button { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; align-items: baseline; text-align: left; }
 .rescue-list button[aria-current="true"] { border-color: #a58162; background: #372b26; }
@@ -764,7 +765,7 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
         </div>
       </section>
       <section class="card time-card"><h2 class="card-label" id="clock-label">Time</h2><strong id="clock" class="stat-value">0:00</strong></section>
-      <div class="run-controls"><button type="button" id="pause" disabled><span>Pause</span> <kbd>Esc</kbd></button><button type="button" id="restart" disabled><span id="restart-label">Restart</span> <kbd>R</kbd></button><button type="button" id="practice-undo" hidden disabled>Undo <kbd>U</kbd></button><button type="button" id="rescue-boards" aria-haspopup="dialog" hidden>Boards</button></div>
+      <div class="run-controls"><button type="button" id="pause" disabled><span>Pause</span> <kbd>Esc</kbd></button><button type="button" id="restart" disabled><span id="restart-label">Restart</span> <kbd>R</kbd></button><button type="button" id="practice-undo" hidden disabled>Undo <kbd>U</kbd></button><button type="button" id="rescue-share-board" aria-haspopup="dialog" hidden>Share board</button><button type="button" id="rescue-next" hidden>Next board</button><button type="button" id="rescue-boards" aria-haspopup="dialog" hidden>Boards</button></div>
     </aside>
   </div>
   <div class="touch" id="touch-controls" aria-label="Touch controls">
@@ -861,11 +862,12 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
 <dialog id="rescue-dialog" aria-labelledby="rescue-dialog-title">
   <div class="dialog-top"><h2 id="rescue-dialog-title">Rescue boards</h2><button type="button" id="close-rescue" aria-label="Close rescue dialog">×</button></div>
   <div id="rescue-picker">
+    <p id="rescue-progress"></p>
     <p class="control-hint">Hard drop to place a piece at your own pace. Clear at least one line and survive all drops for Bronze. Reach the line target for Silver, or reach it within the Gold drop limit for Gold.</p>
     <ol class="rescue-list" id="rescue-list"></ol>
   </div>
   <div id="rescue-share" hidden>
-    <textarea id="rescue-share-text" aria-label="Result to share" rows="4" readonly></textarea>
+    <textarea id="rescue-share-text" aria-label="Result and challenge link" rows="5" readonly></textarea>
     <div class="dialog-foot"><button type="button" class="primary" id="copy-rescue">Copy result</button><output id="rescue-copy-status" role="status"></output></div>
   </div>
 </dialog>
@@ -998,6 +1000,14 @@ const RESCUE_BOARDS = [
   ]}
 ];
 const RESCUE_MEDALS = ['Unranked','Bronze','Silver','Gold'];
+const RESCUE_SHARE_URL = 'https://derryl26.github.io/luma-stack-play/';
+function rescueIndexFromSearch(search) {
+  const id = new URLSearchParams(search).get('rescue');
+  return RESCUE_BOARDS.findIndex(board => board.id === id);
+}
+function rescueChallengeLink(board) {
+  return RESCUE_SHARE_URL + '?rescue=' + encodeURIComponent(board.id);
+}
 const newRow = () => Array(WIDTH).fill('');
 function shuffle(random) {
   const bag = Object.keys(SHAPES);
@@ -1395,8 +1405,11 @@ const rescueMedals = Object.fromEntries(RESCUE_BOARDS.map(({id}) => {
   const medal = saved.rescueMedals?.[id];
   return [id,Number.isInteger(medal) && medal >= 0 && medal < RESCUE_MEDALS.length ? medal : 0];
 }));
-let rescueIndex = Math.max(0,RESCUE_BOARDS.findIndex(board => board.id === saved.rescueBoard));
-let selected = Object.hasOwn(MODES,saved.mode) && saved.mode !== 'rescue' ? saved.mode : 'marathon';
+const linkedRescue = rescueIndexFromSearch(window.location.search);
+let rescueIndex = linkedRescue >= 0 ? linkedRescue :
+  Math.max(0,RESCUE_BOARDS.findIndex(board => board.id === saved.rescueBoard));
+const defaultMode = Object.hasOwn(MODES,saved.mode) && saved.mode !== 'rescue' ? saved.mode : 'marathon';
+let selected = linkedRescue >= 0 ? 'rescue' : defaultMode;
 let game = makeGame(selected);
 let screen = 'ready';
 let pending;
@@ -1638,11 +1651,13 @@ function scorePanel() {
     digit('record-label',mode.record);
     digit('record',!best ? '—' : selected === 'sprint' ? timeLabel(best,true) : formatter.format(best));
   }
-  digit('clock-label',rescue ? 'Gold limit' : mode.limit ? 'Time left' : 'Time');
+  const rescueActive = rescue && !['ready','ended'].includes(screen);
+  const goldDrops = rescue ? Math.max(0,rescue.gold - (rescueActive ? game.placements : 0)) : 0;
+  digit('clock-label',rescue ? (rescueActive ? 'Gold left' : 'Gold limit') : mode.limit ? 'Time left' : 'Time');
   const timeLeft = (mode.limit || 0)-game.time;
   const urgent = Boolean(mode.limit && timeLeft <= 10000);
   get('clock').dataset.urgent = String(urgent);
-  digit('clock',rescue ? rescue.gold + (rescue.gold === 1 ? ' drop' : ' drops') :
+  digit('clock',rescue ? goldDrops + (goldDrops === 1 ? ' drop' : ' drops') :
     timeLabel(mode.limit ? timeLeft : game.time,selected === 'sprint',Boolean(mode.limit)));
   const secondsLeft = Math.ceil(timeLeft/1000);
   if (screen === 'playing' && urgent && secondsLeft > 0) {
@@ -2116,8 +2131,17 @@ function renderRescueOverlay(context,copy) {
   copy.textContent = ended ? game.lines + '/' + target + ' lines · ' + game.placements + '/' + pieces.length + ' drops' :
     'Clear ' + target + ' lines in ' + pieces.length + ' drops.';
   const rules = get('rescue-rules');
-  rules.hidden = ended && game.result !== 'top';
-  rules.textContent = ended ? 'Stack topped out.' : 'Hard drop to place.';
+  let hint = 'Hard drop to place.';
+  if (ended) {
+    const missing = target - game.lines;
+    if (game.result === 'top') hint = 'Stack topped out.';
+    else if (medal === 0) hint = 'Clear a line and survive for Bronze.';
+    else if (medal === 1) hint = missing + (missing === 1 ? ' more line' : ' more lines') + ' for Silver.';
+    else if (medal === 2) hint = 'Clear in ' + game.rescue.gold + (game.rescue.gold === 1 ? ' drop' : ' drops') + ' for Gold.';
+    else hint = '';
+  }
+  rules.hidden = !hint;
+  rules.textContent = hint;
   primary.textContent = ended ? 'Retry' : 'Start rescue';
   secondary.textContent = ended ? 'Share result' : 'Boards';
   secondary.hidden = false;
@@ -2143,6 +2167,10 @@ function toggleFocus(refocus=false) {
   drawBoard(performance.now());
   if (refocus && screen === 'playing') focusBoard.focus({preventScroll:true});
   persist();
+}
+function canAdvanceRescue() {
+  return Boolean(game.rescue && screen === 'ended' && game.result === 'complete' &&
+    rescueIndex + 1 < RESCUE_BOARDS.length);
 }
 function updateScreen(autofocus=false) {
   const mode = MODES[selected];
@@ -2170,6 +2198,8 @@ function updateScreen(autofocus=false) {
   delete get('record').dataset.medal;
   get('rescue-rules').hidden = true;
   get('rescue-boards').hidden = !(rescue && screen === 'ended');
+  get('rescue-share-board').hidden = !(rescue && screen === 'ready');
+  get('rescue-next').hidden = !canAdvanceRescue();
   get('hold-card').hidden = rescue;
   holdButton.hidden = rescue;
   digit('level-label',rescue ? 'Drops left' : 'Level');
@@ -2674,19 +2704,31 @@ function openDialog(target,opener) {
   pause(false);
   target.showModal();
 }
-function openRescueDialog(opener,share = false) {
-  digit('rescue-dialog-title',share ? 'Share rescue result' : 'Rescue boards');
-  get('rescue-picker').hidden = share;
-  get('rescue-share').hidden = !share;
-  if (share) {
+function openRescueDialog(opener,view = 'boards') {
+  const sharing = view !== 'boards';
+  const result = view === 'result';
+  digit('rescue-dialog-title',result ? 'Share rescue result' : sharing ? 'Share rescue board' : 'Rescue boards');
+  get('rescue-picker').hidden = sharing;
+  get('rescue-share').hidden = !sharing;
+  if (sharing) {
     const {name,target,pieces} = game.rescue;
-    get('rescue-share-text').value = [
+    const link = rescueChallengeLink(game.rescue);
+    const field = get('rescue-share-text');
+    field.setAttribute('aria-label',result ? 'Result and challenge link' : 'Challenge link');
+    field.rows = result ? 5 : 2;
+    field.value = result ? [
       'Luma Stack · Save the Stack',
       'Board ' + (rescueIndex+1) + '/' + RESCUE_BOARDS.length + ' · ' + name + ' · ' + RESCUE_MEDALS[rescueMedal(game)],
-      game.lines + '/' + target + ' lines · ' + game.placements + '/' + pieces.length + ' drops · ' + formatter.format(game.score) + ' pts'
-    ].join('\n');
+      game.lines + '/' + target + ' lines · ' + game.placements + '/' + pieces.length + ' drops · ' + formatter.format(game.score) + ' pts',
+      'Play this board: ' + link
+    ].join('\n') : link;
+    digit('copy-rescue',result ? 'Copy result' : 'Copy link');
     digit('rescue-copy-status','');
   } else {
+    const ranks = Object.values(rescueMedals);
+    const ranked = ranks.filter(rank => rank > 0).length;
+    const gold = ranks.filter(rank => rank === 3).length;
+    digit('rescue-progress',ranked + ' of ' + RESCUE_BOARDS.length + ' boards ranked · ' + gold + ' Gold');
     const boards = RESCUE_BOARDS.map(({id,name,target,gold,pieces},index) => {
       const row = document.createElement('li');
       const button = document.createElement('button');
@@ -2756,7 +2798,7 @@ primary.addEventListener('click',() => {
 });
 secondary.addEventListener('click',() => {
   if (screen === 'confirm') cancelConfirm();
-  else if (game.rescue && ['ready','ended'].includes(screen)) openRescueDialog(secondary,screen === 'ended');
+  else if (game.rescue && ['ready','ended'].includes(screen)) openRescueDialog(secondary,screen === 'ended' ? 'result' : 'boards');
   else if (screen === 'ready') {
     get('about-controls').open = true;
     openDialog(dialog,secondary);
@@ -2789,6 +2831,12 @@ get('close-history').addEventListener('click',() => historyDialog.close());
 get('close-rescue').addEventListener('click',() => rescueDialog.close());
 rescueDialog.addEventListener('close',closeDialog);
 get('rescue-boards').addEventListener('click',event => openRescueDialog(event.currentTarget));
+get('rescue-share-board').addEventListener('click',event => openRescueDialog(event.currentTarget,'challenge'));
+get('rescue-next').addEventListener('click',() => {
+  if (!canAdvanceRescue()) return;
+  rescueIndex++;
+  selectMode('rescue');
+});
 get('rescue-list').addEventListener('click',event => {
   const choice = event.target.closest('button[data-rescue-index]');
   if (!choice) return;
@@ -2800,10 +2848,13 @@ get('rescue-list').addEventListener('click',event => {
 });
 get('copy-rescue').addEventListener('click',async () => {
   const field = get('rescue-share-text');
+  const value = field.value;
+  const message = field.rows === 5 ? 'Result copied' : 'Link copied';
   try {
-    await navigator.clipboard.writeText(field.value);
-    digit('rescue-copy-status','Result copied');
+    await navigator.clipboard.writeText(value);
+    if (rescueDialog.open && field.value === value) digit('rescue-copy-status',message);
   } catch {
+    if (!rescueDialog.open || field.value !== value) return;
     field.focus({preventScroll:true});
     field.select();
     digit('rescue-copy-status','Press Ctrl+C or use Copy');

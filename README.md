@@ -13,7 +13,7 @@ A fast falling-block game with six modes, adjustable controls, and local high sc
 | Blitz | Score as much as you can in two minutes. |
 | Daily | Play the day's shared piece sequence and clear 25 lines. |
 | Practice | Adjust gravity and undo placements while you learn. |
-| Save the Stack | Earn Bronze, Silver, and Gold across five untimed rescue boards. Press R to retry instantly, or copy your result to share it. |
+| Save the Stack | Earn Bronze, Silver, and Gold across five untimed rescue boards. Share a link to any board, retry instantly with R, or choose Next board after a clear. |
 
 ## Controls
 
