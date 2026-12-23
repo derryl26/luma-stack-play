@@ -251,6 +251,12 @@ main { padding-bottom: max(15px, env(safe-area-inset-bottom)); }
 .board-wrap:has(#danger-flag:not([hidden])) { border-color: #ab665e; }
 #streak-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #streak-status[data-active="true"] { color: var(--mode-color); }
+#streak-status[data-combo] {
+  color: var(--combo-color);
+  background: color-mix(in srgb, var(--combo-color) 14%, transparent);
+  border-radius: 4px;
+  padding-inline: 4px;
+}
 #danger-flag { flex: none; color: #ffcaab; font-size: 10px; font-weight: 800; letter-spacing: .035em; }
 #danger-flag[data-tier="2"] { color: #ffae9f; }
 .board-wrap:has(#danger-flag:not([hidden])) { border-color: #9b735d; }
@@ -287,6 +293,23 @@ main { padding-bottom: max(15px, env(safe-area-inset-bottom)); }
 }
 #burst small { display: block; font: 700 11px/1.25 var(--mono); margin-top: 4px; color: var(--fg); text-wrap: balance; }
 #burst[data-strong="true"] { color: #f2ffad; font-size: clamp(18px, 3.2vw, 28px); }
+.combo-callout {
+  display: inline-block;
+  max-width: 100%;
+  padding: 5px clamp(5px, 1.2vw, 13px);
+  border: 1px solid color-mix(in srgb, var(--combo-color) 52%, transparent);
+  border-radius: 7px;
+  background: #151723eb;
+  color: var(--combo-color);
+  font-size: clamp(17px, 3vw, 27px);
+  overflow-wrap: anywhere;
+}
+.combo-callout[data-animated="true"] { animation: combo-pop .24s ease-out both; }
+@keyframes combo-pop {
+  from { opacity: 0; transform: translateY(5px) scale(.94); }
+  55% { opacity: 1; transform: translateY(-2px) scale(1.025); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
 .game-feedback {
   min-height: 28px;
   display: flex;
@@ -565,6 +588,7 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
+  .combo-callout[data-animated="true"] { animation: none; }
 }
 
 /* Window height matters on laptops and split-screen desktops too. */
@@ -726,7 +750,7 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
       <div class="frame-cap" aria-hidden="true"><span id="streak-status">Playfield</span><span id="board-state">Ready</span><span id="danger-flag" hidden></span></div>
       <div class="board-frame" id="focus-board" tabindex="0" aria-label="Game board. Use the arrow keys to play.">
         <canvas id="board" width="320" height="640" aria-hidden="true"></canvas>
-        <div id="burst" hidden></div>
+        <div id="burst" aria-hidden="true" hidden></div>
         <div class="overlay" id="overlay">
           <div class="overlay-card">
             <div class="overlay-content" id="overlay-content">
@@ -1424,6 +1448,7 @@ const options = {
 };
 let audioContext;
 let outputGain;
+let clearSoundGain;
 const rescueMedals = Object.fromEntries(RESCUE_BOARDS.map(({id}) => {
   const medal = saved.rescueMedals?.[id];
   return [id,Number.isInteger(medal) && medal >= 0 && medal < RESCUE_MEDALS.length ? medal : 0];
@@ -1446,6 +1471,7 @@ let flashUntil = 0;
 let flashDuration = 220;
 let flashRows = [];
 let flashColor = '#e8f5a3';
+let flashComboTier = 0;
 let burstUntil = 0;
 let particles = [];
 let dropTrail;
@@ -1890,8 +1916,16 @@ function drawClearedRows(now) {
       ctx.globalAlpha = opacity*.36;
       ctx.fillRect(left,top+3,width,grid-6);
       ctx.fillStyle = flashColor;
-      ctx.globalAlpha = opacity*.58;
-      ctx.fillRect(left,top+grid/2,width,2);
+      ctx.globalAlpha = opacity*(flashComboTier ? .66 : .58);
+      ctx.fillRect(left,top+grid/2,width,flashComboTier ? 3 : 2);
+    }
+    if (flashComboTier) {
+      const length = Math.min(LOGICAL_WIDTH/2,edge/2);
+      const weight = 2+flashComboTier;
+      ctx.fillStyle = flashColor;
+      ctx.globalAlpha = opacity*.56;
+      ctx.fillRect(0,top+grid-weight,length,weight);
+      ctx.fillRect(LOGICAL_WIDTH-length,top+grid-weight,length,weight);
     }
   }
   ctx.globalAlpha = 1;
@@ -2038,7 +2072,6 @@ const SOUNDS = {
   clear:{notes:[[523,.066,.55],[659,.074,.49],[784,.112,.47]]},
   double:{notes:[[523,.065,.52],[698,.073,.48],[880,.125,.44]]},
   triple:{notes:[[554,.06,.51],[740,.07,.49],[932,.09,.43],[1109,.12,.40]]},
-  combo:{notes:[[587,.061,.52],[740,.07,.48],[880,.072,.45],[1174,.12,.39]]},
   big:{notes:[[440,.071,.60],[587,.065,.53],[740,.083,.49],[988,.152,.49]]},
   twist:{notes:[[392,.065,.49],[554,.087,.43],[831,.115,.42]]},
   chain:{notes:[[523,.055,.51],[698,.064,.47],[932,.08,.42],[1174,.112,.37]]},
@@ -2048,6 +2081,15 @@ const SOUNDS = {
   record:{notes:[[523,.059,.51],[659,.071,.48],[784,.083,.46],[1047,.088,.43],[1319,.15,.41]]},
   end:{notes:[[336,.088,.44],[267,.11,.42],[196,.16,.35,172]]}
 };
+const COMBO_COLORS = ['', '#a6f2ed', '#e1c8ff', '#ffe4a5'];
+const COMBO_PITCH = [0,2,4,5,7,9,11,12];
+const COMBO_NOTES = [[392,.042,.46],[523,.054,.4],[659,.064,.34],[784,.085,.29]];
+
+function comboTier(combo) {
+  if (combo >= 5) return 3;
+  if (combo >= 3) return 2;
+  return combo > 0 ? 1 : 0;
+}
 function audible() {
   return options.sound && options.volume > 0;
 }
@@ -2105,10 +2147,23 @@ function unlockSound(cue) {
   } catch { /* Sound is optional. */ }
 }
 function sfx(name) {
-  const sound = SOUNDS[name];
+  playSound(SOUNDS[name]);
+}
+function playSound(sound,replaceClear = false) {
   if (!audible() || !outputGain || !sound || audioContext.state !== 'running') return;
-  let at = audioContext.currentTime + .004;
-  for (const [hz,length,strength,endPitch] of sound.notes) {
+  const now = audioContext.currentTime;
+  let channel = outputGain;
+  if (replaceClear) {
+    if (clearSoundGain) {
+      clearSoundGain.gain.setValueAtTime(1,now);
+      clearSoundGain.gain.linearRampToValueAtTime(0,now+.016);
+    }
+    channel = audioContext.createGain();
+    channel.connect(outputGain);
+    clearSoundGain = channel;
+  }
+  let at = now+.004;
+  for (const [i,[hz,length,strength,endPitch]] of sound.notes.entries()) {
     const oscillator = audioContext.createOscillator();
     const envelope = audioContext.createGain();
     oscillator.type = sound.wave || 'sine';
@@ -2117,10 +2172,16 @@ function sfx(name) {
     envelope.gain.setValueAtTime(.0001,at);
     envelope.gain.exponentialRampToValueAtTime(strength,at+Math.min(.012,length*.24));
     envelope.gain.exponentialRampToValueAtTime(.0001,at+length);
-    oscillator.connect(envelope).connect(outputGain);
+    oscillator.connect(envelope).connect(channel);
     oscillator.start(at);
     oscillator.stop(at+length);
-    oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
+    oscillator.onended = () => {
+      oscillator.disconnect();
+      envelope.disconnect();
+      if (!replaceClear || i !== sound.notes.length-1) return;
+      channel.disconnect();
+      if (clearSoundGain === channel) clearSoundGain = undefined;
+    };
     at += length*.69;
   }
 }
@@ -2411,11 +2472,19 @@ function feedback(label,points,priority=1,duration=700) {
 }
 function updateStreak() {
   const parts = [];
-  if (screen === 'playing' && game.combo > 0) parts.push('Combo ×' + (game.combo+1));
+  const streak = get('streak-status');
+  const tier = screen === 'playing' ? comboTier(game.combo) : 0;
+  if (tier) {
+    parts.push('Combo ×' + (game.combo+1));
+    streak.dataset.combo = String(tier);
+    streak.style.setProperty('--combo-color',COMBO_COLORS[tier]);
+  } else {
+    delete streak.dataset.combo;
+  }
   if (screen === 'playing' && game.chain) parts.push('B2B ready');
   const text = parts.join(' · ') || (screen === 'playing' ? game.openingStage() : '');
   digit('streak-status',text || 'Playfield');
-  get('streak-status').dataset.active = String(Boolean(text));
+  streak.dataset.active = String(Boolean(text));
 }
 function updateDanger(silent = false) {
   const banner = get('danger-flag');
@@ -2476,8 +2545,10 @@ function updateScoreReview(event,clear,heading,total) {
 }
 function formatClearCallout(event) {
   const {clear,heading} = describeClear(event);
+  const tier = comboTier(event.combo);
+  const combo = tier ? 'Combo ×' + (event.combo+1) : '';
   const details = [];
-  if (event.combo > 0) details.push('Combo ×' + (event.combo+1));
+  if (combo) details.push(combo);
   if (event.backToBack) details.push('Back-to-back');
   if (event.levelUp) details.push('Level ' + game.level);
   const target = game.rescue?.target || game.mode.target;
@@ -2487,29 +2558,42 @@ function formatClearCallout(event) {
   const total = event.gained + event.dropPoints;
   const detail = details.join(' · ');
   updateScoreReview(event,clear,heading,total);
-  feedback(heading + (goal ? ' · ' + goal : ''),total,3,1450);
+  feedback((combo || heading) + (goal ? ' · ' + goal : ''),total,3,1450);
   const burst = get('burst');
   const strong = event.perfect || event.backToBack || event.count === 4;
-  const show = event.count > 1 || event.twist || event.combo > 0 || event.levelUp || event.perfect;
+  const show = event.count > 1 || event.twist || tier || event.levelUp || event.perfect;
   const fast = game.fastPace();
-  if (show && !fast && options.feedbackStyle === 'full' && dangerTier < 2 && !effectPreference.matches && !game.result) {
+  const full = options.feedbackStyle === 'full' && dangerTier < 2;
+  const animate = animationsOn();
+  if (show && !fast && full && !effectPreference.matches && !game.result && !game.rescue) {
     const label = document.createElement('small');
-    label.textContent = '+' + formatter.format(total) + (detail ? ' · ' + detail : '');
-    burst.replaceChildren(heading,label);
+    if (tier) {
+      const callout = document.createElement('div');
+      callout.className = 'combo-callout';
+      callout.dataset.animated = String(animate);
+      callout.style.setProperty('--combo-color',COMBO_COLORS[tier]);
+      label.textContent = heading + ' · +' + formatter.format(total);
+      callout.append(combo,label);
+      burst.replaceChildren(callout);
+    } else {
+      label.textContent = '+' + formatter.format(total) + (detail ? ' · ' + detail : '');
+      burst.replaceChildren(heading,label);
+    }
     burst.dataset.strong = String(strong);
     burst.hidden = false;
-    burstUntil = performance.now() + (strong ? 820 : 650);
+    burstUntil = performance.now() + (strong || tier === 3 ? 820 : 650);
   } else {
     burst.hidden = true;
   }
-  if (animationsOn()) {
+  if (animate) {
+    flashComboTier = full ? tier : 0;
     flashDuration = fast ? 140 : 220;
     flashUntil = performance.now()+flashDuration;
     flashRows = event.clearedRows;
-    flashColor = event.twist ? '#d8bdff' : strong ? '#efffa0' : '#aee6f0';
+    flashColor = COMBO_COLORS[flashComboTier] || (event.twist ? '#d8bdff' : strong ? '#efffa0' : '#aee6f0');
     for (const {y} of flashRows) {
       if (y < BUFFER) continue;
-      const count = fast ? 2 : strong ? 9 : 5;
+      const count = fast ? 2+flashComboTier : Math.max(strong ? 9 : 5,5+flashComboTier*2);
       for (let i=0;i<count;i++) particles.push({
         x:Math.random()*LOGICAL_WIDTH,y:(y-BUFFER+.5)*grid,
         dx:(Math.random()-.5)*.47,dy:-.16-Math.random()*.38,
@@ -2539,12 +2623,22 @@ function showLanding(event) {
   dropTrail = {columns:[...columns.values()],color,until:now+duration,duration};
 }
 function playClearCue(event) {
-  if (event.perfect) sfx('perfect');
-  else if (event.backToBack) sfx('chain');
-  else if (event.twist) sfx('twist');
-  else if (event.count === 4) sfx('big');
-  else if (event.combo > 0) sfx('combo');
-  else sfx(event.count === 3 ? 'triple' : event.count === 2 ? 'double' : 'clear');
+  const kind = event.perfect ? 'perfect' : event.backToBack ? 'chain' : event.twist ? 'twist' :
+    event.count === 4 ? 'big' : event.count === 3 ? 'triple' : event.count === 2 ? 'double' : 'clear';
+  const sound = SOUNDS[kind];
+  const tier = comboTier(event.combo);
+  if (!tier) {
+    playSound(sound,true);
+    return;
+  }
+  const step = COMBO_PITCH[Math.min(event.combo-1,COMBO_PITCH.length-1)];
+  const pitch = 2**(step/12);
+  const single = kind === 'clear';
+  const notes = single ? COMBO_NOTES.slice(0,tier+1) : sound.notes;
+  playSound({
+    wave: single ? 'triangle' : sound.wave,
+    notes: notes.map(([hz,length,strength]) => [hz*pitch,length,strength])
+  },true);
 }
 function consumeEvents() {
   const events = game.events.splice(0);
@@ -2565,7 +2659,8 @@ function consumeEvents() {
         newRecord = saveRecord();
         if (!game.mode.practice) addRun();
       }
-      sfx(newRecord ? 'record' : medal || event.result === 'complete' ? 'finish' : 'end');
+      const cue = newRecord ? 'record' : medal || event.result === 'complete' ? 'finish' : 'end';
+      playSound(SOUNDS[cue],true);
       get('burst').hidden = true;
       setScreen('ended');
       notify([
