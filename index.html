@@ -871,6 +871,7 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
     <ul>
       <li>Clearing several lines in one move earns more than clearing them one at a time.</li>
       <li>Clear lines with consecutive pieces to build a combo. Chain four-line clears or T-spin clears for a back-to-back bonus.</li>
+      <li>A T-spin requires a T piece to lock with a rotation as its last move. Mini T-spins earn a smaller bonus.</li>
       <li>Sprint records your fastest finish. Practice stays out of records.</li>
     </ul>
   </details>
@@ -996,6 +997,10 @@ function rotationTests(type,from,to,turn) {
   return [NO_KICK,...table[from + '>' + to]];
 }
 
+const CLEAR_POINTS = [0,100,280,500,850];
+const T_SPIN_POINTS = {full:[350,750,1100,1500],mini:[100,200,400]};
+// Clockwise from the top-left corner so the facing corners match the rotation state.
+const T_CORNERS = [[0,0],[2,0],[2,2],[0,2]];
 const BEGINNER_BAG = ['I','J','L','O','T','S','Z'];
 const OPENING_OPTIONS = ['standard','practice','both'];
 const MODES = {
@@ -1116,7 +1121,7 @@ class Game {
     this.resets = 0;
     this.gravity = 0;
     this.firstFall = true;
-    this.rotated = false;
+    this.lastRotation = null;
     if (this.collides(this.piece)) this.finish('top','spawn');
   }
 
@@ -1171,10 +1176,8 @@ class Game {
   shift(dx,dy,scoreDrop = false) {
     const position = {...this.piece,x:this.piece.x+dx,y:this.piece.y+dy};
     if (this.collides(position)) return false;
-    if (dx) {
-      this.resetLock(this.grounded());
-      this.rotated = false;
-    }
+    if (dx) this.resetLock(this.grounded());
+    if (dx || dy) this.lastRotation = null;
     this.piece = position;
     if (dy > 0) this.firstFall = false;
     if (scoreDrop) this.score += dy;
@@ -1186,12 +1189,12 @@ class Game {
     const {type,rotation:from,x,y} = this.piece;
     const rotation = (from+direction+4)%4;
     const grounded = this.grounded();
-    for (const [dx,dy] of rotationTests(type,from,rotation,direction)) {
+    for (const [test,[dx,dy]] of rotationTests(type,from,rotation,direction).entries()) {
       // Board rows increase downward.
       const next = {type,rotation,x:x+dx,y:y-dy};
       if (this.collides(next)) continue;
       this.piece = next;
-      this.rotated = true;
+      this.lastRotation = {usedFinalKick:direction !== 2 && test === 4};
       this.resetLock(grounded);
       return true;
     }
@@ -1217,7 +1220,7 @@ class Game {
       board:this.board.map(row => row.slice()), piece:{...this.piece}, queue:this.queue.slice(),
       held:this.held, usedHold:this.usedHold, piecesTaken:this.piecesTaken,
       score:this.score, lines:this.lines, level:this.level,
-      combo:this.combo, chain:this.chain, rotated:this.rotated, firstFall:this.firstFall, seed:this.random.snapshot()
+      combo:this.combo, chain:this.chain, lastRotation:this.lastRotation, firstFall:this.firstFall, seed:this.random.snapshot()
     });
     if (this.checkpoints.length > PRACTICE_UNDO_LIMIT) this.checkpoints.shift();
   }
@@ -1261,26 +1264,29 @@ class Game {
     return this.fallInterval() <= FAST_INTERVAL;
   }
 
-  isTwist() {
-    if (this.piece.type !== 'T' || !this.rotated) return false;
-    const {x,y} = this.piece;
-    return [[x,y],[x+2,y],[x,y+2],[x+2,y+2]].filter(([col,row]) => this.occupied(col,row)).length >= 3;
+  spinType() {
+    if (this.piece.type !== 'T' || !this.lastRotation) return '';
+    const {x,y,rotation} = this.piece;
+    const corners = T_CORNERS.map(([col,row]) => this.occupied(x+col,y+row));
+    if (corners.filter(Boolean).length < 3) return '';
+    const frontFilled = corners[rotation] && corners[(rotation+1)%4];
+    return frontFilled || this.lastRotation.usedFinalKick ? 'full' : 'mini';
   }
 
   lock(distance = 0) {
     this.checkpoint();
+    const spin = distance === 0 ? this.spinType() : '';
     this.piece.y += distance;
     const dropPoints = distance*2;
     this.score += dropPoints;
     const cells = this.cells();
-    const twist = this.isTwist();
     for (const [x,y] of cells) this.board[y][x] = this.piece.type;
     const cleared = [];
     this.board.forEach((row,index) => { if (row.every(Boolean)) cleared.push(index); });
     const count = cleared.length;
-    const difficult = count === 4 || (twist && count > 0);
+    const difficult = count === 4 || Boolean(spin && count);
     const backToBack = difficult && this.chain;
-    const base = (twist ? [350,750,1100,1500] : [0,100,280,500,850])[count] || 0;
+    const base = (spin ? T_SPIN_POINTS[spin] : CLEAR_POINTS)[count] ?? 0;
     const chainBonus = backToBack ? Math.round(base*1.5)-base : 0;
     const clearedRows = cleared.map(y => ({y,tiles:this.board[y]}));
     if (count) {
@@ -1299,7 +1305,7 @@ class Game {
     this.score += gained;
     this.lines += count;
     this.level = this.mode === MODES.sprint || this.mode.practice ? 1 : 1 + Math.floor(this.lines / 10);
-    this.events.push({type:count || twist ? 'clear' : 'lock',clearedRows,count,twist,perfect,
+    this.events.push({type:count || spin ? 'clear' : 'lock',clearedRows,count,spin,perfect,
       combo:this.combo,gained,backToBack,levelUp:this.level > oldLevel,distance,dropPoints,
       points:{base,chainBonus,comboBonus,cleanBonus,level:oldLevel},piece:this.piece.type,cells});
     const target = this.rescue?.target || this.mode.target;
@@ -2518,7 +2524,8 @@ function updateDanger(silent = false) {
 }
 function describeClear(event) {
   const falls = ['', 'Single','Double','Triple','Four-line clear'];
-  const clear = event.twist ? 'T-spin' + (event.count ? ' ' + falls[event.count].toLowerCase() : '') : falls[event.count];
+  const spin = event.spin === 'mini' ? 'Mini T-spin' : 'T-spin';
+  const clear = event.spin ? spin + (event.count ? ' ' + falls[event.count].toLowerCase() : '') : falls[event.count];
   return {clear,heading:event.perfect ? 'Clean board' : clear};
 }
 function updateScoreReview(event,clear,heading,total) {
@@ -2563,7 +2570,7 @@ function formatClearCallout(event) {
   feedback((combo || heading) + (goal ? ' · ' + goal : ''),total,3,1450);
   const burst = get('burst');
   const strong = event.perfect || event.backToBack || event.count === 4;
-  const show = event.count > 1 || event.twist || tier || event.levelUp || event.perfect;
+  const show = event.count > 1 || event.spin || tier || event.levelUp || event.perfect;
   const fast = game.fastPace();
   const full = options.feedbackStyle === 'full' && dangerTier < 2;
   const animate = animationsOn();
@@ -2592,7 +2599,7 @@ function formatClearCallout(event) {
     flashDuration = fast ? 140 : 220;
     flashUntil = performance.now()+flashDuration;
     flashRows = event.clearedRows;
-    flashColor = COMBO_COLORS[flashComboTier] || (event.twist ? '#d8bdff' : strong ? '#efffa0' : '#aee6f0');
+    flashColor = COMBO_COLORS[flashComboTier] || (event.spin ? '#d8bdff' : strong ? '#efffa0' : '#aee6f0');
     for (const {y} of flashRows) {
       if (y < BUFFER) continue;
       const count = fast ? 2+flashComboTier : Math.max(strong ? 9 : 5,5+flashComboTier*2);
@@ -2625,7 +2632,7 @@ function showLanding(event) {
   dropTrail = {columns:[...columns.values()],color,until:now+duration,duration};
 }
 function playClearCue(event) {
-  const kind = event.perfect ? 'perfect' : event.backToBack ? 'chain' : event.twist ? 'twist' :
+  const kind = event.perfect ? 'perfect' : event.backToBack ? 'chain' : event.spin ? 'twist' :
     event.count === 4 ? 'big' : event.count === 3 ? 'triple' : event.count === 2 ? 'double' : 'clear';
   const sound = SOUNDS[kind];
   const tier = comboTier(event.combo);
