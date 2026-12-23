@@ -731,7 +731,7 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
           <div class="overlay-card">
             <div class="overlay-content" id="overlay-content">
               <span id="overlay-context" data-context="" hidden></span>
-              <h2 id="overlay-title">Marathon</h2><p id="overlay-copy">Speed rises every 10 lines</p>
+              <h2 id="overlay-title">Marathon</h2><p id="overlay-copy">Start slow. Speed rises every 10 lines.</p>
               <p id="rescue-rules" hidden></p>
               <p id="opening-tip" hidden>For a first line, drop the bar in the middle and a hook on each side.</p>
               <dl class="result-grid" id="result-grid" hidden>
@@ -809,6 +809,12 @@ dialog legend { padding-inline: 4px; color: var(--dim); font: 700 11px/1.2 var(-
     <p id="feedback-hint" class="control-hint">Quiet keeps score messages below the board.</p>
     <label><input type="checkbox" id="symbols-option"> Piece symbols</label>
     <label><input type="checkbox" id="count-in-option" checked> Count in when resuming</label>
+    <label for="marathon-pace">Marathon pace
+      <select id="marathon-pace" aria-describedby="marathon-pace-hint">
+        <option value="relaxed">Relaxed</option><option value="original">Original</option>
+      </select>
+    </label>
+    <p id="marathon-pace-hint" class="control-hint">Relaxed starts slower and gives you time to recover near the top. Applies to your next run.</p>
     <label for="gentle-opening-option">Gentle opening
       <select id="gentle-opening-option" aria-describedby="gentle-opening-hint">
         <option value="standard">Off (7-bag)</option><option value="practice">Practice only</option><option value="both">Marathon + Practice</option>
@@ -879,6 +885,9 @@ const HEIGHT = 20;
 const BUFFER = 3;
 const SIZE = HEIGHT + BUFFER;
 const LOCK_MS = 440;
+const MARATHON_LOCK_MS = 720;
+const MARATHON_RECOVERY_ROWS = 6;
+const MARATHON_RECOVERY_FALL_MS = 750;
 const MAX_FRAME_TIME = 100;
 const FAST_INTERVAL = 135;
 const FAST_FIRST_FALL = 120;
@@ -1203,14 +1212,23 @@ class Game {
     return true;
   }
 
+  isRecoveryPace(rows) {
+    return this.relaxedMarathon && (rows ?? this.headroom()) <= MARATHON_RECOVERY_ROWS;
+  }
+
   lockWindow() {
+    if (this.relaxedMarathon) {
+      if (this.isRecoveryPace()) return MARATHON_LOCK_MS;
+      return Math.max(LOCK_MS,MARATHON_LOCK_MS-28*(this.level-1));
+    }
     return this.practiceSpeed === 'slow' ? 720 : LOCK_MS;
   }
 
   fallInterval() {
     if (this.rescue) return Infinity;
-    return this.mode.practice ? PRACTICE_GRAVITY[this.practiceSpeed] :
-      Math.max(64,860*Math.pow(0.79,this.level-1));
+    if (this.mode.practice) return PRACTICE_GRAVITY[this.practiceSpeed];
+    if (this.relaxedMarathon) return Math.max(64,1250*Math.pow(0.85,this.level-1));
+    return Math.max(64,860*Math.pow(0.79,this.level-1));
   }
 
   fastPace() {
@@ -1293,8 +1311,11 @@ class Game {
         if (this.result) this.time -= Math.min(remaining,elapsed);
       } else {
         if (this.resets < MAX_LOCK_RESETS) this.lockTime = 0;
-        const delay = this.firstFall && interval <= FAST_INTERVAL ?
-          Math.max(interval,FAST_FIRST_FALL) : interval;
+        let delay = interval;
+        if (this.firstFall) {
+          if (this.isRecoveryPace()) delay = Math.max(interval,MARATHON_RECOVERY_FALL_MS);
+          else if (interval <= FAST_INTERVAL) delay = Math.max(interval,FAST_FIRST_FALL);
+        }
         const untilFall = Math.max(0,delay-this.gravity);
         if (remaining < untilFall) {
           this.gravity += remaining;
@@ -1339,6 +1360,7 @@ function makeGame(mode,day = localDay()) {
   }
   const next = new Game(mode,Math.random,usesGentleOpening(mode,options.opening));
   if (next.mode.practice) next.practiceSpeed = options.practiceSpeed;
+  if (mode === 'marathon') next.relaxedMarathon = options.marathonPace === 'relaxed';
   return next;
 }
 const offlineSource = '<!doctype html>\n<html lang="en"><head>' +
@@ -1392,6 +1414,7 @@ const options = {
   practiceSpeed:Object.hasOwn(PRACTICE_GRAVITY,saved.practiceSpeed) ? saved.practiceSpeed : 'slow',
   feedbackStyle:saved.feedbackStyle === 'quiet' ? 'quiet' : 'full',
   fastCarry:saved.fastCarry !== false,
+  marathonPace:saved.marathonPace === 'original' ? 'original' : 'relaxed',
   focusView:saved.focusView === true,
   previewClears:saved.previewClears !== false,
   palette:saved.palette === 'contrast' ? 'contrast' : 'luma',
@@ -2045,6 +2068,7 @@ function updateSettings() {
   get('effects-option').checked = options.effects;
   get('symbols-option').checked = options.symbols;
   get('feedback-option').value = options.feedbackStyle;
+  get('marathon-pace').value = options.marathonPace;
   get('gentle-opening-option').value = options.opening;
   get('repeat-option').value = options.repeat;
   get('repeat-custom').hidden = options.repeat !== 'custom';
@@ -2217,7 +2241,7 @@ function updateScreen(autofocus=false) {
   if (screen === 'ready') {
     get('overlay-title').textContent = mode.name;
     copy.hidden = game.gentleOpening;
-    copy.textContent = mode.detail;
+    copy.textContent = game.relaxedMarathon ? 'Start slow. Speed rises every 10 lines.' : mode.detail;
     primary.textContent = mode.practice ? 'Start practice' : 'Start game';
     secondary.textContent = 'How to play';
     secondary.hidden = false;
@@ -2401,7 +2425,8 @@ function updateDanger(silent = false) {
     return '';
   }
   const rows = game.headroom();
-  const nextTier = rows <= 2 ? 2 : rows <= 4 ? 1 : 0;
+  const high = rows <= 4 || game.isRecoveryPace(rows);
+  const nextTier = rows <= 2 ? 2 : high ? 1 : 0;
   banner.hidden = !nextTier;
   get('board-state').hidden = Boolean(nextTier);
   if (nextTier) {
@@ -2869,6 +2894,16 @@ get('show-recent-runs').addEventListener('click',() => {
   historyView = 'recent';
   get('history-mode').value = 'all';
   renderScoresDialog();
+});
+get('marathon-pace').addEventListener('change',event => {
+  const pace = event.target.value;
+  if (pace !== 'relaxed' && pace !== 'original') return;
+  options.marathonPace = pace;
+  persist();
+  if (selected === 'marathon' && screen === 'ready') {
+    game.relaxedMarathon = pace === 'relaxed';
+    updateScreen();
+  }
 });
 get('gentle-opening-option').addEventListener('change',event => {
   const opening = event.target.value;

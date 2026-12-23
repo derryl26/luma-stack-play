@@ -2,13 +2,13 @@
 
 **[Play Luma Stack](https://derryl26.github.io/luma-stack-play/)**
 
-A fast falling-block game with six modes, adjustable controls, and local high scores. Start with Marathon or try rescuing a stack in a limited number of drops.
+A falling-block arcade game with six modes, adjustable controls, and local high scores. Start with Marathon or try rescuing a stack in a limited number of drops.
 
 ## Game modes
 
 | Mode | Goal |
 | --- | --- |
-| Marathon | Keep clearing lines as the pace increases. |
+| Marathon | Start at a relaxed pace with more reaction time near the top. The pace rises every 10 lines. Choose **Original** in settings for the faster curve. |
 | Sprint | Clear 40 lines as fast as you can. |
 | Blitz | Score as much as you can in two minutes. |
 | Daily | Play the day's shared piece sequence and clear 25 lines. |
